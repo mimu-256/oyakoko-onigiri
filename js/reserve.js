@@ -12,12 +12,22 @@
           name: "イカ明太おにぎり\n(11月限定)",
           price: 330,
           image: "11_イカ明太おにぎり.png",
+          /** この日まで（受取日・メニュー表示とも）。過ぎたら自動でメニューから外れる */
+          availableUntil: "2026-11-30",
         },
         {
           id: "m019",
           name: "高菜明太\n(モバイルオーダー限定)",
           price: 300,
           image: "8_高菜明太.jpg",
+        },
+        {
+          id: "m022",
+          name: "チャーシューマヨ\n(12月限定)",
+          price: 330,
+          image: "11_チャーシューマヨ.png",
+          /** この日以降の受取のみ予約可（それ以前の日付は選べない） */
+          availableFrom: "2026-12-01",
         },
       ],
     },
@@ -101,6 +111,22 @@
     m004: 50,
     m001: 30,
   };
+
+  /** 販売期間（availableUntil）を過ぎた商品はメニューから自動で外す */
+  (function () {
+    var t = new Date();
+    var today =
+      t.getFullYear() +
+      "-" +
+      ("0" + (t.getMonth() + 1)).slice(-2) +
+      "-" +
+      ("0" + t.getDate()).slice(-2);
+    GROUPS.forEach(function (g) {
+      g.items = g.items.filter(function (it) {
+        return !it.availableUntil || today <= it.availableUntil;
+      });
+    });
+  })();
 
   var cart = {};
   var bentoCart = {};
@@ -251,6 +277,7 @@
     return getAllMenuItems()
       .filter(function (it) {
         return (
+          !it.availableFrom &&
           it.id !== "m017" &&
           it.id !== "m018" &&
           it.id !== "m020" &&
@@ -407,6 +434,8 @@
   }
 
   function cartPickupConflictMessage(dateStr) {
+    var mix = periodMixConflictMessage();
+    if (mix) return mix;
     var sold = soldOutConflictMessage(dateStr);
     if (sold) return sold;
     return dashimakiConflictMessage(dateStr);
@@ -532,7 +561,93 @@
     } else if (isStoreClosedMode()) {
       start.setDate(start.getDate() + 1);
     }
+    var from = cartPeriodLimits().from;
+    if (from) {
+      var fromDate = parseDateString(from);
+      if (fromDate > start) start = fromDate;
+    }
     return start;
+  }
+
+  /** カート内の期間限定品から、受取できる期間（from 以降 / until まで）を求める */
+  function cartPeriodLimits() {
+    var from = "";
+    var until = "";
+    [cart, bentoCart].forEach(function (c) {
+      Object.keys(c).forEach(function (id) {
+        var it = ITEM_MAP[id];
+        if (!(c[id] > 0) || !it) return;
+        if (it.availableFrom && it.availableFrom > from) from = it.availableFrom;
+        if (it.availableUntil && (!until || it.availableUntil < until)) {
+          until = it.availableUntil;
+        }
+      });
+    });
+    return { from: from, until: until };
+  }
+
+  function periodItemNames(key) {
+    var names = [];
+    [cart, bentoCart].forEach(function (c) {
+      Object.keys(c).forEach(function (id) {
+        var it = ITEM_MAP[id];
+        if (c[id] > 0 && it && it[key] && names.indexOf(it.name) < 0) {
+          names.push(it.name);
+        }
+      });
+    });
+    return names.map(function (n) {
+      return n.replace(/\n/g, "");
+    });
+  }
+
+  /** 期間の合わない商品が同じカートに入っている（受取日が選べない） */
+  function periodMixConflictMessage() {
+    var lim = cartPeriodLimits();
+    if (!lim.from || !lim.until || lim.from <= lim.until) return "";
+    return (
+      "大変申し訳ございません。\n" +
+      periodItemNames("availableUntil").join("、") +
+      "と" +
+      periodItemNames("availableFrom").join("、") +
+      "は、お受け取りできる時期が異なるため同時にご予約できません。\n" +
+      "どちらかをカートから外してください。"
+    );
+  }
+
+  function periodDateLabel(str) {
+    return formatPickupDateLabel(parseDateString(str));
+  }
+
+  /** 期間限定品がカートにあるときの受取日の案内 */
+  function periodHintText() {
+    var lim = cartPeriodLimits();
+    var lines = [];
+    if (lim.from) {
+      lines.push(
+        periodItemNames("availableFrom").join("、") +
+          "を含むご注文は、" +
+          periodDateLabel(lim.from) +
+          "以降のお受け取りです。"
+      );
+    }
+    if (lim.until) {
+      lines.push(
+        periodItemNames("availableUntil").join("、") +
+          "を含むご注文は、" +
+          periodDateLabel(lim.until) +
+          "までのお受け取りです。"
+      );
+    }
+    return lines.join("\n");
+  }
+
+  /** メニューのカードに出す注意書き（受取開始日がまだ先の商品） */
+  function periodCardNote(id) {
+    var it = ITEM_MAP[id];
+    if (!it || !it.availableFrom) return "";
+    if (it.availableFrom <= toDateInputString(new Date())) return "";
+    return periodDateLabel(it.availableFrom) + "以降の\nお受け取りでご予約いただけます。";
   }
 
   function getLatestPickupDate() {
@@ -540,6 +655,11 @@
     today.setHours(0, 0, 0, 0);
     var end = cloneDay(today);
     end.setMonth(end.getMonth() + 1);
+    var until = cartPeriodLimits().until;
+    if (until) {
+      var untilDate = parseDateString(until);
+      if (untilDate < end) end = untilDate;
+    }
     return end;
   }
 
@@ -898,7 +1018,8 @@
     if (!submitBtn) return;
     var empty = cartTotals().count <= 0;
     var conflict =
-      dateIn && dateIn.value && hasCartPickupConflict(dateIn.value);
+      !!periodMixConflictMessage() ||
+      (dateIn && dateIn.value && hasCartPickupConflict(dateIn.value));
     submitBtn.disabled = empty || conflict;
   }
 
@@ -1370,6 +1491,8 @@
     }
     if (id === "m018") return "お惣菜セットは2日前までのご予約が必要です（5個から）。";
     if (id === "m020") return "唐揚げは2日前までのご予約が必要です（5個から）。";
+    var periodNote = periodCardNote(id);
+    if (periodNote) return "おにぎりは1つの価格です\n" + periodNote.replace(/\n/g, "");
     return "おにぎりは1つの価格です";
   }
 
@@ -1378,7 +1501,7 @@
     if (id === "m018" || id === "m020") {
       return "2日前までにご予約ください。\n5個からの注文となります。";
     }
-    return "";
+    return periodCardNote(id);
   }
 
   function buildMenuModalItems() {
@@ -1840,6 +1963,12 @@
   });
 
   loadCart();
+  Object.keys(cart).forEach(function (id) {
+    if (!ITEM_MAP[id]) delete cart[id];
+  });
+  Object.keys(bentoCart).forEach(function (id) {
+    if (!ITEM_MAP[id]) delete bentoCart[id];
+  });
   sanitizeSideDishCartQty();
   // お弁当一時中止
   if (Object.keys(bentoCart).length) {
@@ -2000,6 +2129,8 @@
       } else if (hasSideDishInCart()) {
         schedule = "お惣菜・唐揚げを含むご注文は2日後以降。\n" + scheduleHint;
       }
+      var periodHint = periodHintText();
+      if (periodHint) schedule = periodHint + "\n" + schedule;
       if (isTodayExtendedCloseDay()) {
         dateHintEl.textContent = PICKUP_TODAY_HOURS_NOTICE + "\n" + schedule;
       } else {

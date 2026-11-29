@@ -15,6 +15,11 @@ window.MenuCatalog = {
           name: "高菜明太\n(モバイルオーダー限定)",
           price: 300,
         },
+        {
+          id: "m022",
+          name: "チャーシューマヨ\n(12月限定)",
+          price: 330,
+        },
       ],
     },
     {

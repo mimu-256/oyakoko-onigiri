@@ -39,9 +39,28 @@
     return n;
   }
 
+  function cartItemIds(state) {
+    var items = state && state.cart && state.cart.items ? state.cart.items : {};
+    return Object.keys(items).filter(function (id) {
+      return items[id] > 0;
+    });
+  }
+
+  /** 期間限定品の販売期間切れ・期間の食い違いがあれば注文できない */
+  function periodInvalid(state) {
+    if (!window.MenuPeriod) return false;
+    var ids = cartItemIds(state);
+    return (
+      ids.some(function (id) {
+        return MenuPeriod.isExpired(id);
+      }) || MenuPeriod.hasConflict(ids)
+    );
+  }
+
   function canSubmitBulk() {
     var state = loadState();
     if (!state) return false;
+    if (periodInvalid(state)) return false;
     return (
       onigiriQtyFromState(state) >= MIN_ONIGIRI_QTY ||
       sideDishQtyFromState(state) >= MIN_SIDE_DISH_QTY
@@ -122,6 +141,22 @@
   var dateIn = document.getElementById("r-date");
   var hourIn = document.getElementById("r-hour");
   var minIn = document.getElementById("r-min");
+  /** 期間限定品に合わせて、選べる配達日を絞る */
+  (function applyPeriodLimits() {
+    if (!window.MenuPeriod) return;
+    var ids = cartItemIds(loadState());
+    var lim = MenuPeriod.limitsForIds(ids);
+    if (window.DeliverySchedule && DeliverySchedule.setItemLimits) {
+      DeliverySchedule.setItemLimits(lim);
+    }
+    var note = document.getElementById("delivery-period-note");
+    var text = MenuPeriod.limitsText(ids, MenuPeriod.nameOf);
+    if (note && text) {
+      note.textContent = text;
+      note.hidden = false;
+    }
+  })();
+
   var deliveryDatetimeWrap = document.getElementById("delivery-datetime-wrap");
   var deliverySlotSelected = document.getElementById("delivery-slot-selected");
   var addressWrap = document.getElementById("delivery-address-wrap");

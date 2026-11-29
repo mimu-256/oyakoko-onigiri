@@ -18,6 +18,12 @@
           price: 300,
           image: "8_高菜明太.jpg",
         },
+        {
+          id: "m022",
+          name: "チャーシューマヨ\n(12月限定)",
+          price: 330,
+          image: "11_チャーシューマヨ.png",
+        },
       ],
     },
     {
@@ -97,6 +103,15 @@
 
   var MIN_ONIGIRI_QTY = 20;
   var MIN_SIDE_DISH_QTY = 5;
+
+  /** 販売期間を過ぎた商品はメニューから自動で外す（期間は js/menu-period.js） */
+  if (window.MenuPeriod) {
+    GROUPS.forEach(function (g) {
+      g.items = g.items.filter(function (it) {
+        return !MenuPeriod.isExpired(it.id);
+      });
+    });
+  }
 
   var cart = {};
   var bentoCart = {};
@@ -244,6 +259,7 @@
     return getAllMenuItems()
       .filter(function (it) {
         return (
+          !(window.MenuPeriod && MenuPeriod.PERIODS[it.id] && (MenuPeriod.PERIODS[it.id].from || MenuPeriod.PERIODS[it.id].notice)) &&
           it.id !== "m017" &&
           it.id !== "m018" &&
           it.id !== "m020" &&
@@ -292,8 +308,23 @@
     return totalOnigiriQty() >= MIN_ONIGIRI_QTY || totalSideDishQty() >= MIN_SIDE_DISH_QTY;
   }
 
+  function cartActiveIds() {
+    return Object.keys(cart).filter(function (id) {
+      return cart[id] > 0 && ITEM_MAP[id];
+    });
+  }
+
+  function periodNameOf(id) {
+    return ITEM_MAP[id].name.replace(/\n/g, "");
+  }
+
+  /** 期間の合わない商品が同時に入っている */
+  function hasPeriodConflict() {
+    return !!(window.MenuPeriod && MenuPeriod.hasConflict(cartActiveIds()));
+  }
+
   function canSubmitBulk() {
-    return meetsBulkMinimum();
+    return meetsBulkMinimum() && !hasPeriodConflict();
   }
 
   function money(n) {
@@ -758,11 +789,13 @@
     }
     if (id === "m018") return "お惣菜セットは2日前までのご予約が必要です（5個から）。";
     if (id === "m020") return "唐揚げは2日前までのご予約が必要です（5個から）。";
+    var upcoming = window.MenuPeriod ? MenuPeriod.upcomingNote(id) : "";
+    if (upcoming) return "おにぎりは1つの価格です\n" + upcoming.replace(/\n/g, "");
     return "おにぎりは1つの価格です";
   }
 
-  function menuCardNote() {
-    return "";
+  function menuCardNote(id) {
+    return window.MenuPeriod ? MenuPeriod.upcomingNote(id) : "";
   }
 
   function buildMenuModalItems() {
@@ -856,7 +889,7 @@
     step.appendChild(qty);
     step.appendChild(btnP);
     body.appendChild(name);
-    var cardNote = menuCardNote();
+    var cardNote = menuCardNote(it.id);
     if (cardNote) {
       var hint = document.createElement("p");
       hint.className = "reserve-card__note";
@@ -1017,6 +1050,18 @@
     if (bulkOnigiriCount) bulkOnigiriCount.textContent = String(onigiriQty);
     if (bulkSideCount) bulkSideCount.textContent = String(sideQty);
     if (bulkMinHint) bulkMinHint.hidden = !has || meetsBulkMinimum();
+    var periodNote = document.getElementById("bulk-period-note");
+    if (periodNote) {
+      var ids = cartActiveIds();
+      var text = "";
+      if (window.MenuPeriod && has) {
+        text = hasPeriodConflict()
+          ? MenuPeriod.conflictText(ids, periodNameOf)
+          : MenuPeriod.limitsText(ids, periodNameOf);
+      }
+      periodNote.textContent = text;
+      periodNote.hidden = !text;
+    }
     if (checkoutBtn) checkoutBtn.disabled = !canSubmitBulk();
   }
 
@@ -1066,6 +1111,9 @@
   if (!root) return;
 
   loadCart();
+  Object.keys(cart).forEach(function (id) {
+    if (!ITEM_MAP[id]) delete cart[id];
+  });
   if (Object.keys(bentoCart).length) {
     bentoCart = {};
     saveCart();

@@ -8,6 +8,7 @@ window.DeliverySchedule = (function () {
   var bookings = [];
   var db = null;
   var minDate = null;
+  var itemLimits = { from: "", until: "" };
   var maxDate = null;
   var weekdays = ["日", "月", "火", "水", "木", "金", "土"];
 
@@ -47,6 +48,24 @@ window.DeliverySchedule = (function () {
     minDate.setDate(minDate.getDate() + lead);
     maxDate = cloneDate(today);
     maxDate.setDate(maxDate.getDate() + maxDays);
+    if (itemLimits.from) {
+      var f = parseDateString(itemLimits.from);
+      if (f > minDate) minDate = f;
+    }
+    if (itemLimits.until) {
+      var u = parseDateString(itemLimits.until);
+      if (u < maxDate) maxDate = u;
+    }
+  }
+
+  /** 期間限定の商品に合わせて、選べる配達日を絞る（from 以降 / until まで） */
+  function setItemLimits(limits) {
+    itemLimits = {
+      from: (limits && limits.from) || "",
+      until: (limits && limits.until) || "",
+    };
+    minDate = null;
+    maxDate = null;
   }
 
   function isWithinOrderRange(dateStr) {
@@ -483,6 +502,7 @@ window.DeliverySchedule = (function () {
     },
     getConfigSnapshot: getConfigSnapshot,
     refreshBookings: refreshBookings,
+    setItemLimits: setItemLimits,
     getMinDate: getMinDate,
     getMaxDate: getMaxDate,
     startOfWeekContaining: startOfWeekContaining,
