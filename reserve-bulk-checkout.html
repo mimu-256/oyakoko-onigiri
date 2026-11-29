@@ -100,6 +100,7 @@
             <div id="delivery-datetime-wrap">
               <fieldset class="reserve-form__fieldset reserve-form__fieldset--delivery-grid">
                 <legend>配達希望日時 <span class="req" aria-label="必須">＊</span></legend>
+                <p class="reserve-bulk-min" id="delivery-period-note" hidden></p>
                 <p class="delivery-slot-selected" id="delivery-slot-selected" hidden></p>
                 <section class="delivery-admin__grid-panel delivery-checkout-grid" aria-label="配達日時の選択">
                   <header class="delivery-slot-modal__head delivery-admin__grid-head">
@@ -167,10 +168,11 @@
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script src="js/firebase-config.js?v=20251011c"></script>
-    <script src="js/delivery-schedule.js?v=20251102j" defer></script>
+    <script src="js/menu-period.js?v=20261129b"></script>
+    <script src="js/delivery-schedule.js?v=20261129a" defer></script>
     <script src="js/delivery-slot-picker.js?v=20251102j" defer></script>
     <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-    <script src="js/reserve-bulk-checkout.js?v=20251120c" defer></script>
+    <script src="js/reserve-bulk-checkout.js?v=20261129a" defer></script>
     <script src="js/liff-env.js?v=20250904" defer></script>
     <script src="js/liff-core.js?v=20251009" defer></script>
     <script src="js/liff-message.js?v=20251017i" defer></script>
