@@ -2,15 +2,14 @@
  * 期間限定メニューの共通設定（配達ページ用）
  * from   : この日以降の配達のみ受け付ける（それ以前の日付は選べない）
  * until  : この日までの配達のみ受け付ける。過ぎたらメニューから自動で外れる
+ * hideAt : この日時（日本時間）を過ぎたらメニューから自動で外れる
  * notice : 日付は絞らず、この日以降のお届けという案内だけをカードに出す
  * ※ 予約ページ（reserve.js）は商品定義の availableFrom / availableUntil で同じ設定をしている
  */
 window.MenuPeriod = (function () {
   var PERIODS = {
-    // 配達は注文の2日後以降のお届けなので、11/30までのお届けは 11/28 が最終の注文日
-    m001: { name: "イカ明太おにぎり", until: "2026-11-28" },
-    // notice: メニューに案内を出すだけ（配達は2日後以降のため、日付は絞らない）
-    m022: { name: "チャーシューマヨ", notice: "2026-12-01" },
+    // 12月限定：12/31までのお届け。12/29 18:00（日本時間）で注文受付を終了する
+    m022: { name: "チャーシューマヨ", until: "2026-12-31", hideAt: "2026-12-29T18:00:00+09:00" },
   };
 
   function pad2(n) {
@@ -29,7 +28,9 @@ window.MenuPeriod = (function () {
   /** 販売期間（until）を過ぎている */
   function isExpired(id) {
     var p = PERIODS[id];
-    return !!(p && p.until && todayStr() > p.until);
+    if (!p) return false;
+    if (p.until && todayStr() > p.until) return true;
+    return !!(p.hideAt && Date.now() >= new Date(p.hideAt).getTime());
   }
 
   /** ids（数量が1以上の商品ID）から、配達できる期間を求める */

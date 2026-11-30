@@ -6,11 +6,6 @@ window.MenuCatalog = {
       label: "限定",
       items: [
         {
-          id: "m001",
-          name: "イカ明太おにぎり\n(11月限定)",
-          price: 330,
-        },
-        {
           id: "m019",
           name: "高菜明太\n(モバイルオーダー限定)",
           price: 300,

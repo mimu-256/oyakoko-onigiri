@@ -8,14 +8,6 @@
       label: "限定",
       items: [
         {
-          id: "m001",
-          name: "イカ明太おにぎり\n(11月限定)",
-          price: 330,
-          image: "11_イカ明太おにぎり.png",
-          /** この日まで（受取日・メニュー表示とも）。過ぎたら自動でメニューから外れる */
-          availableUntil: "2026-11-30",
-        },
-        {
           id: "m019",
           name: "高菜明太\n(モバイルオーダー限定)",
           price: 300,
@@ -26,8 +18,10 @@
           name: "チャーシューマヨ\n(12月限定)",
           price: 330,
           image: "11_チャーシューマヨ.png",
-          /** この日以降の受取のみ予約可（それ以前の日付は選べない） */
-          availableFrom: "2026-12-01",
+          /** この日まで受取可（それ以降の日付は選べない） */
+          availableUntil: "2026-12-31",
+          /** この日時（日本時間）にメニューから自動で外れる */
+          hideAt: "2026-12-29T18:00:00+09:00",
         },
       ],
     },
@@ -112,7 +106,7 @@
     m001: 30,
   };
 
-  /** 販売期間（availableUntil）を過ぎた商品はメニューから自動で外す */
+  /** 販売期間（availableUntil）や終了日時（hideAt）を過ぎた商品はメニューから自動で外す */
   (function () {
     var t = new Date();
     var today =
@@ -121,9 +115,12 @@
       ("0" + (t.getMonth() + 1)).slice(-2) +
       "-" +
       ("0" + t.getDate()).slice(-2);
+    var nowMs = t.getTime();
     GROUPS.forEach(function (g) {
       g.items = g.items.filter(function (it) {
-        return !it.availableUntil || today <= it.availableUntil;
+        if (it.availableUntil && today > it.availableUntil) return false;
+        if (it.hideAt && nowMs >= new Date(it.hideAt).getTime()) return false;
+        return true;
       });
     });
   })();
