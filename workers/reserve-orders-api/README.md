@@ -57,6 +57,7 @@ window.ORDERS_API = { baseUrl: "http://127.0.0.1:8787" };
 
 - `POST /v1/orders` — 予約作成（idempotencyKey + contentHash）
 - `POST /v1/orders/line-handoff` — LINE 送信結果の記録（`sent` / `open_attempted`）
+- `POST /v1/line/webhook` — LINE定休日返信（設定手順は `docs/LINE_CLOSED_REPLY.md`）
 
 ### お弁当明細 `bentoComposition`
 

@@ -6,6 +6,7 @@ preview_urls = false
 
 [vars]
 FIREBASE_PROJECT_ID = "oyakoko-onigiri"
+LINE_CLOSED_REPLY_ENABLED = "false"
 
 [[ratelimits]]
 name = "RESERVE_RATE_LIMIT"
@@ -17,3 +18,4 @@ enabled = false
 
 # 秘密情報はwrangler secret putで登録。平文ファイルに書かない。
 # FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY
+# LINE_CHANNEL_SECRET / LINE_CHANNEL_ACCESS_TOKEN

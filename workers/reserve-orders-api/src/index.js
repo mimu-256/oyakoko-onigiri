@@ -11,6 +11,7 @@ import {
   buildServerTimestampTransforms,
 } from "./firestore.js";
 import { validateCreateBody, validateBodySize } from "./validate.js";
+import { handleLineWebhook } from "./line-webhook.js";
 
 var ALLOWED_ORIGINS = [
   "https://oyakoko-onigiri.web.app",
@@ -271,6 +272,11 @@ async function handleLineHandoff(request, env, origin) {
 
 export default {
   async fetch(request, env) {
+    // LINEは署名で認証する。予約用のIP制限に巻き込まない。
+    if (request.method === 'POST' && new URL(request.url).pathname === '/v1/line/webhook') {
+      try { return await handleLineWebhook(request, env); }
+      catch { return new Response('processing_failed', { status: 500 }); }
+    }
     var origin = request.headers.get("Origin") || "";
     if(origin && ALLOWED_ORIGINS.indexOf(origin)<0)return jsonResponse({error:'origin_not_allowed'},403,origin);
     if(request.method==='POST' && Number(request.headers.get('Content-Length'))>32000)return jsonResponse({error:'payload_too_large'},413,origin);
