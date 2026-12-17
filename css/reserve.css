@@ -2735,6 +2735,16 @@ body.menu-image-modal-open {
   border-bottom: none;
 }
 
+.delivery-news__minimum {
+  flex: 1;
+  text-align: right;
+}
+
+.delivery-news__minimum span {
+  display: block;
+  white-space: nowrap;
+}
+
 .news-page__menu-name {
   font-weight: 700;
 }
