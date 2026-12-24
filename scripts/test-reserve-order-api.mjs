@@ -4,18 +4,29 @@ const pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLeng
 const pem='-----BEGIN PRIVATE KEY-----\n'+Buffer.from(await crypto.subtle.exportKey('pkcs8',pair.privateKey)).toString('base64')+'\n-----END PRIVATE KEY-----';
 const env={FIREBASE_PROJECT_ID:'oyakoko-test',FIREBASE_CLIENT_EMAIL:'test@example.com',FIREBASE_PRIVATE_KEY:pem};
 const docs=new Map();const originalFetch=globalThis.fetch;
+const transactions=new Map();
+function copyMaskedFields(target, source, fieldPath){
+ const parts=fieldPath.split('.');let dest=target,src=source;
+ for(const part of parts.slice(0,-1)){
+  dest[part] ||= {mapValue:{fields:{}}};
+  dest=dest[part].mapValue.fields;src=src[part].mapValue.fields;
+ }
+ dest[parts.at(-1)]=structuredClone(src[parts.at(-1)]);
+}
 globalThis.fetch=async(url,options)=>{
  if(url==='https://oauth2.googleapis.com/token')return Response.json({access_token:'test-only'});
  assert(!url.includes('/documents/:'));
  const body=JSON.parse(options.body);
  if(url.endsWith(':rollback'))return Response.json({});
- if(url.endsWith(':beginTransaction'))return Response.json({transaction:'test'});
- if(url.endsWith(':batchGet'))return Response.json(body.documents.map(name=>{assert(name.startsWith('projects/'));return docs.has(name)?{found:docs.get(name)}:{missing:name};}));
+ if(url.endsWith(':beginTransaction')){const id=crypto.randomUUID();transactions.set(id,{snapshot:structuredClone(docs),reads:[]});return Response.json({transaction:id});}
+ if(url.endsWith(':batchGet')){const txn=transactions.get(body.transaction);const view=txn?.snapshot||docs;if(txn)txn.reads.push(...body.documents);return Response.json(body.documents.map(name=>{assert(name.startsWith('projects/'));return view.has(name)?{found:view.get(name)}:{missing:name};}));}
  if(url.endsWith(':commit')){
+  const txn=transactions.get(body.transaction);
+  if(txn?.reads.some(name=>JSON.stringify(docs.get(name))!==JSON.stringify(txn.snapshot.get(name))))return Response.json({error:{status:'ABORTED'}},{status:409});
   for(const write of body.writes||[]){
    if(write.update){const old=docs.get(write.update.name);if(write.currentDocument?.exists===false&&old)return Response.json({error:{status:'ALREADY_EXISTS'}},{status:409});}
   }
-  for(const write of body.writes||[]){if(write.update){let next=structuredClone(write.update);if(write.updateMask){next={name:next.name,fields:{...docs.get(next.name)?.fields}};for(const f of write.updateMask.fieldPaths)next.fields[f]=write.update.fields[f];}docs.set(next.name,next);}}
+  for(const write of body.writes||[]){if(write.update){let next=structuredClone(write.update);if(write.updateMask){next={name:next.name,fields:structuredClone(docs.get(next.name)?.fields||{})};for(const f of write.updateMask.fieldPaths)copyMaskedFields(next.fields,write.update.fields,f);}docs.set(next.name,next);}}
   return Response.json({commitTime:new Date().toISOString()});
  }
  throw Error('unexpected URL');
@@ -38,6 +49,55 @@ try{
  assert.equal(comp.length,1);assert.equal(comp[0].mapValue.fields.productId.stringValue,'m005');assert.equal(comp[0].mapValue.fields.quantity.integerValue,'2');
  const bentoRepeat=await post('/v1/orders',bentoBody);assert.equal(bentoRepeat.status,200);assert.equal((await bentoRepeat.json()).orderId,bentoSaved.orderId);
  const bentoDoc2=docs.get('projects/oyakoko-test/databases/(default)/documents/orders/'+bentoSaved.orderId);assert.equal(bentoDoc2.fields.revision.integerValue,'1');
+ const availabilityPath='projects/oyakoko-test/databases/(default)/documents/menu_availability/default';
+ function setSuspended(id, value) {
+  docs.set(availabilityPath,{name:availabilityPath,fields:{items:{mapValue:{fields:{[id]:{mapValue:{fields:{suspended:{booleanValue:value},soldOut:{booleanValue:true}}}}}}}}});
+ }
+ setSuspended('m013',true);
+ for(const date of ['2026-10-19','2026-10-20','2026-11-01']){
+  const before=docs.size;
+  const blocked=await post('/v1/orders',{...base,idempotencyKey:crypto.randomUUID(),pickup:{date,time:'10:45'},items:[{lineId:'pid-m013',productId:'m013',quantity:1}]});
+  assert.equal(blocked.status,409);assert.equal((await blocked.json()).error,'product_suspended');assert.equal(docs.size,before);
+ }
+ const pausedBento=await post('/v1/orders',{...bentoBody,idempotencyKey:crypto.randomUUID(),items:[{lineId:'bento-m013',productId:'bento',bentoChoiceId:'m013',quantity:1}]});
+ assert.equal(pausedBento.status,409);
+ const unaffected=await post('/v1/orders',{...base,idempotencyKey:crypto.randomUUID()});assert.equal(unaffected.status,201);
+ setSuspended('m013',false);
+ const resumed=await post('/v1/orders',{...base,idempotencyKey:crypto.randomUUID(),items:[{lineId:'pid-m013',productId:'m013',quantity:1}]});assert.equal(resumed.status,201);
+ setSuspended('m005',true);
+ const fixedPaused=await post('/v1/orders',{...bentoBody,idempotencyKey:crypto.randomUUID()});assert.equal(fixedPaused.status,409);
+ const alreadySaved=await post('/v1/orders',bentoBody);assert.equal(alreadySaved.status,200);
+ console.log('OK: 販売休止は全受取日・弁当内訳で拒否、解除・他商品・保存済み再送は成功');
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ function setStock(id, remaining, stockDate=today){
+  docs.set(availabilityPath,{name:availabilityPath,fields:{items:{mapValue:{fields:{[id]:{mapValue:{fields:{remainingStock:remaining===null?{nullValue:null}:{integerValue:String(remaining)},stockDate:{stringValue:stockDate},suspended:{booleanValue:false}}}}}}}}});
+ }
+ function stockRemaining(id){return Number(docs.get(availabilityPath).fields.items.mapValue.fields[id].mapValue.fields.remainingStock.integerValue);}
+ function stockBody(quantity=1,date=today){return {...base,idempotencyKey:crypto.randomUUID(),pickup:{date,time:'16:00'},items:[{lineId:'pid-m013',productId:'m013',quantity}]};}
+ setStock('m013',3);
+ const stockOrder=stockBody(2);
+ assert.equal((await post('/v1/orders',stockOrder)).status,201);assert.equal(stockRemaining('m013'),1);
+ assert.equal((await post('/v1/orders',stockOrder)).status,200);assert.equal(stockRemaining('m013'),1);
+ const shortage=await post('/v1/orders',stockBody(2));assert.equal(shortage.status,409);assert.equal((await shortage.json()).error,'insufficient_stock');assert.equal(stockRemaining('m013'),1);
+ assert.equal((await post('/v1/orders',stockBody(99,'2099-01-01'))).status,201);assert.equal(stockRemaining('m013'),1);
+ assert.equal((await post('/v1/orders',stockBody(1))).status,201);assert.equal(stockRemaining('m013'),0);
+ assert.equal((await post('/v1/orders',stockBody(1))).status,409);
+ // 日付が変わった残数と、空欄（制限なし）は消費しない。
+ setStock('m013',0,'2000-01-01');assert.equal((await post('/v1/orders',stockBody(3))).status,201);assert.equal(stockRemaining('m013'),0);
+ setStock('m013',null);assert.equal((await post('/v1/orders',stockBody(3))).status,201);
+ // 同時注文は残数1を取り合い、1件だけ保存される。
+ setStock('m013',1);
+ const simultaneous=await Promise.all([post('/v1/orders',stockBody()),post('/v1/orders',stockBody())]);
+ assert.deepEqual(simultaneous.map(r=>r.status).sort(),[201,409]);assert.equal(stockRemaining('m013'),0);
+ // 単品＋弁当の同じ具材を合算。鮭＋鮭のお弁当は1食で2個消費。
+ setStock('m005',3);
+ const combo={...stockBody(),items:[{lineId:'salmon',productId:'m005',quantity:1},{lineId:'salmon-bento',productId:'bento',bentoChoiceId:'m005',quantity:1}]};
+ assert.equal((await post('/v1/orders',combo)).status,201);assert.equal(stockRemaining('m005'),0);
+ setStock('m005',2);
+ assert.equal((await post('/v1/orders',{...combo,idempotencyKey:crypto.randomUUID()})).status,409);assert.equal(stockRemaining('m005'),2);
+ assert.equal(docs.get(availabilityPath).fields.items.mapValue.fields.m005.mapValue.fields.suspended.booleanValue,false);
+ assert.equal(docs.get(availabilityPath).fields.items.mapValue.fields.m005.mapValue.fields.stockDate.stringValue,today);
+ console.log('OK: 本日残数の原子的減算・超過拒否・再送・同時注文・翌日予約・日付切替・弁当合算');
  const bad=await api.fetch(new Request('https://example.test/v1/orders',{method:'POST',headers:{Origin:'https://evil.test'},body:'{}'}),env);assert.equal(bad.status,403);
  console.log('OK: API保存・再試行・改変ハッシュ・日付別連番・LINE報告・bentoComposition・revision・CORS（実データ未使用）');
 }finally{globalThis.fetch=originalFetch;}

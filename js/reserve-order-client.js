@@ -85,6 +85,12 @@ window.ReserveOrderClient = (function () {
     if (err.message === "idempotency_conflict") {
       return "内容が変わったため、もう一度お試しください。";
     }
+    if (err.message === "insufficient_stock") {
+      return "本日分の残数が不足しています。最新の残数を確認して数量を減らすか、受取日を明日以降に変更してください。";
+    }
+    if (err.message === "product_suspended") {
+      return "販売休止中の商品が含まれています。カートから外してお試しください。";
+    }
     if (err.message === "dashimaki_blocked_date") {
       return "10/17,18のお受け取りでは、だし巻き玉子のご予約をお休みしています。\n受取日を変更するか、カートから外してください。";
     }

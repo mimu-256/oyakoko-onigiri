@@ -11,6 +11,7 @@ import {
   buildServerTimestampTransforms,
 } from "./firestore.js";
 import { validateCreateBody, validateBodySize } from "./validate.js";
+import { planInventory } from "./inventory.js";
 import { handleLineWebhook } from "./line-webhook.js";
 
 var ALLOWED_ORIGINS = [
@@ -104,17 +105,19 @@ async function handleCreateOrder(request, env, origin, attempt = 0) {
   var batch = await batchGet(
     env,
     token,
-    [idemPath, counterPath],
+    [idemPath, counterPath, "menu_availability/default"],
     txn
   );
 
   var idemDoc = null;
   var counterDoc = null;
+  var availability = {};
   (batch || []).forEach(function (entry) {
     if (!entry.found) return;
     var path = entry.document.name.split("/documents/")[1];
     if (path === idemPath) idemDoc = parseDocFields(entry.document);
     if (path === counterPath) counterDoc = parseDocFields(entry.document);
+    if (path === "menu_availability/default") availability = parseDocFields(entry.document);
   });
 
   if (idemDoc) {
@@ -131,6 +134,21 @@ async function handleCreateOrder(request, env, origin, attempt = 0) {
       );
     }
     return jsonResponse({ error: "idempotency_conflict" }, 409, origin);
+  }
+
+  var unavailable = validated.items.some(function (item) {
+    var ids = [item.productId].concat((item.bentoComposition || []).map(function (part) { return part.productId; }));
+    return ids.some(function (id) { return !!(availability.items && availability.items[id] && availability.items[id].suspended); });
+  });
+  if (unavailable) {
+    await rollback(env, token, txn);
+    return jsonResponse({ error: "product_suspended" }, 409, origin);
+  }
+
+  var inventory = planInventory(validated.items, availability, validated.pickup.date);
+  if (inventory.error) {
+    await rollback(env, token, txn);
+    return jsonResponse(inventory, 409, origin);
   }
 
   var seqInfo = nextSeqForDay(counterDoc, validated.pickup.date);
@@ -188,6 +206,15 @@ async function handleCreateOrder(request, env, origin, attempt = 0) {
       counterDoc ? undefined : false
     )
   );
+
+  var stockIds = Object.keys(inventory.remaining);
+  if (stockIds.length) {
+    var stockItems = {};
+    stockIds.forEach(function (id) { stockItems[id] = { remainingStock: inventory.remaining[id] }; });
+    writes.push(buildDocWrite(projectId, "menu_availability/default", { items: stockItems }, true,
+      stockIds.map(function (id) { return "items." + id + ".remainingStock"; })));
+    writes.push(buildServerTimestampTransforms(projectId, "menu_availability/default", ["updatedAt"]));
+  }
 
   try {
     await commit(env, token, txn, writes);

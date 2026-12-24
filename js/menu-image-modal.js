@@ -156,7 +156,8 @@ window.MenuImageModal = (function () {
     if (!stepperWrap || !currentOpts || !currentOpts.getQty) return;
     var q = currentOpts.getQty();
     qtyEl.textContent = String(q);
-    btnMinus.disabled = q <= 0;
+    qtyEl.classList.toggle("reserve-card__qty--disabled", !!currentOpts.soldOut);
+    btnMinus.disabled = q <= 0 || !!currentOpts.soldOut;
     btnPlus.disabled = !!currentOpts.soldOut;
   }
 

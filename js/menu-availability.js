@@ -103,6 +103,9 @@
     Object.keys(itemMap).forEach(function (id) {
       var it = itemMap[id];
       if (!it) return;
+      delete it.remainingStock;
+      delete it.stockDate;
+      delete it.suspended;
       delete it.soldOut;
       delete it.soldOutMessage;
     });
@@ -110,6 +113,11 @@
     Object.keys(items).forEach(function (id) {
       if (!itemMap[id]) return;
       var row = items[id];
+      itemMap[id].suspended = !!(row && row.suspended);
+      if (row && Number.isSafeInteger(row.remainingStock) && row.remainingStock >= 0) {
+        itemMap[id].remainingStock = row.remainingStock;
+        itemMap[id].stockDate = row.stockDate;
+      }
       if (row && row.soldOut) {
         itemMap[id].soldOut = true;
         itemMap[id].soldOutMessage =

@@ -66,8 +66,12 @@
     listRoot.innerHTML = "";
     var h2Sold = document.createElement("h2");
     h2Sold.className = "menu-admin__section-heading";
-    h2Sold.textContent = "商品の売り切れ（本日受取のみ）";
+    h2Sold.textContent = "商品ごとの販売状況";
     listRoot.appendChild(h2Sold);
+    var note = document.createElement("p");
+    note.className = "menu-admin__stock-note";
+    note.textContent = "残数は本日受取のみ。空欄＝制限なし、0＝本日分の受付終了。変更は自動保存。";
+    listRoot.appendChild(note);
     MenuCatalog.groups.forEach(function (group) {
       var sec = document.createElement("section");
       sec.className = "menu-admin__group";
@@ -79,27 +83,51 @@
       ul.className = "menu-admin__items";
       group.items.forEach(function (item) {
         var sold = !!(localState[item.id] && localState[item.id].soldOut);
+        var paused = !!(localState[item.id] && localState[item.id].suspended);
+        var displayName = item.name.replace(/\s*[（(](?:モバイルオーダー限定|12月限定)[）)]/g, "");
         var li = document.createElement("li");
-        li.className = "menu-admin__item" + (sold ? " menu-admin__item--sold" : "");
-        var label = document.createElement("label");
-        label.className = "menu-admin__label";
-        var cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.className = "menu-admin__check";
-        cb.checked = sold;
-        cb.setAttribute("data-id", item.id);
-        cb.setAttribute("aria-label", item.name + "を売り切れにする");
-        var text = document.createElement("span");
-        text.className = "menu-admin__name";
-        text.textContent = item.name;
-        var badge = document.createElement("span");
-        badge.className = "menu-admin__badge";
-        badge.textContent = "←売切";
-        badge.hidden = !sold;
-        label.appendChild(cb);
-        label.appendChild(text);
-        label.appendChild(badge);
-        li.appendChild(label);
+        li.className = "menu-admin__item" + (sold || paused ? " menu-admin__item--sold" : "");
+        var name = document.createElement("span");
+        name.className = "menu-admin__name";
+        name.textContent = displayName;
+        li.appendChild(name);
+        [
+          { field: "soldOut", text: "売り切れ", checked: sold },
+          { field: "suspended", text: "販売休止", checked: paused }
+        ].forEach(function (option) {
+          var label = document.createElement("label");
+          label.className = "menu-admin__label";
+          var cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.className = "menu-admin__check";
+          cb.checked = option.checked;
+          cb.setAttribute("data-id", item.id);
+          cb.setAttribute("data-field", option.field);
+          cb.setAttribute("aria-label", displayName + "を" + option.text + "にする");
+          label.appendChild(cb);
+          label.appendChild(document.createTextNode(option.text));
+          li.appendChild(label);
+        });
+        var stockLabel = document.createElement("label");
+        stockLabel.className = "menu-admin__stock-label";
+        stockLabel.appendChild(document.createTextNode("残数"));
+        var stock = document.createElement("input");
+        stock.type = "number";
+        stock.min = "0";
+        stock.max = "9999";
+        stock.step = "1";
+        stock.inputMode = "numeric";
+        stock.className = "menu-admin__stock";
+        stock.placeholder = "―";
+        stock.setAttribute("data-id", item.id);
+        stock.setAttribute("aria-label", displayName + "の本日残数（空欄は制限なし）");
+        var row = localState[item.id] || {};
+        var currentStock = row.stockDate === MenuAvailability.getJstDateString() && Number.isSafeInteger(row.remainingStock) ? row.remainingStock : null;
+        stock.value = currentStock == null ? "" : String(currentStock);
+        stock.dataset.original = stock.value;
+        stock.dataset.date = MenuAvailability.getJstDateString();
+        stockLabel.appendChild(stock);
+        li.appendChild(stockLabel);
         ul.appendChild(li);
       });
       sec.appendChild(ul);
@@ -144,20 +172,17 @@
       });
   }
 
-  function persistItem(id, soldOut) {
+  function persistItem(id, soldOut, field) {
     var db = getDb();
     if (!db) return Promise.reject(new Error("db"));
     var payload = {
       items: {},
       updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
     };
-    if (soldOut) {
-      payload.items[id] = {
-        soldOut: true,
-        soldOutMessage: MenuAvailability.defaultMessage(),
-      };
-    } else {
-      payload.items[id] = { soldOut: false };
+    payload.items[id] = {};
+    payload.items[id][field] = soldOut;
+    if (field === "soldOut" && soldOut) {
+      payload.items[id].soldOutMessage = MenuAvailability.defaultMessage();
     }
     saving = true;
     setError("");
@@ -166,11 +191,7 @@
       .doc(MenuAvailability.docId)
       .set(payload, { merge: true })
       .then(function () {
-        if (soldOut) {
-          localState[id] = payload.items[id];
-        } else {
-          delete localState[id];
-        }
+        localState[id] = Object.assign({}, localState[id], payload.items[id]);
         saving = false;
       })
       .catch(function () {
@@ -178,6 +199,47 @@
         setError("保存に失敗しました。");
         return Promise.reject(new Error("save"));
       });
+  }
+
+  function persistStock(input) {
+    var value = input.value.trim();
+    if (value !== "" && (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) > 9999)) {
+      input.value = input.dataset.original;
+      setError("残数は0〜9999の整数で入力してください。空欄は制限なしです。");
+      return;
+    }
+    if (saving || savingStoreClosed) {
+      input.value = input.dataset.original;
+      setError("保存中です。少し待ってからもう一度入力してください。");
+      return;
+    }
+    var id = input.getAttribute("data-id");
+    var db = getDb();
+    if (!db) { setError("接続できません。"); return; }
+    var ref = db.collection(MenuAvailability.collection).doc(MenuAvailability.docId);
+    var today = MenuAvailability.getJstDateString();
+    saving = true;
+    input.disabled = true;
+    setError("");
+    db.runTransaction(function (transaction) {
+      return transaction.get(ref).then(function (snap) {
+        var data = snap.exists ? snap.data() : {};
+        var row = (data.items && data.items[id]) || {};
+        var current = row.stockDate === today && row.remainingStock != null ? String(row.remainingStock) : "";
+        if (input.dataset.date !== today || current !== input.dataset.original) throw new Error("stock_changed");
+        var payload = {items: {}, updatedAt: firebase.firestore.FieldValue.serverTimestamp()};
+        payload.items[id] = {remainingStock: value === "" ? null : Number(value), stockDate: today};
+        transaction.set(ref, payload, {merge: true});
+      });
+    }).then(function () {
+      saving = false;
+      return loadRemoteState();
+    }).catch(function (err) {
+      saving = false;
+      loadRemoteState().then(function () {
+        setError(err.message === "stock_changed" ? "注文などで残数が変わりました。最新の残数を確認して、もう一度入力してください。" : "残数の保存に失敗しました。");
+      });
+    });
   }
 
   function autoReleaseStoreClosedIfNeeded(forcePersist) {
@@ -246,6 +308,7 @@
   if (listRoot) {
     listRoot.addEventListener("change", function (e) {
       var t = e.target;
+      if (t && t.classList.contains("menu-admin__stock")) { persistStock(t); return; }
       if (!t || !t.classList.contains("menu-admin__check")) return;
       if (saving || savingStoreClosed) {
         t.checked = !t.checked;
@@ -253,12 +316,11 @@
       }
       var id = t.getAttribute("data-id");
       var soldOut = t.checked;
-      var li = t.closest(".menu-admin__item");
-      var badge = li && li.querySelector(".menu-admin__badge");
-      persistItem(id, soldOut)
+
+      var field = t.getAttribute("data-field") || "soldOut";
+      persistItem(id, soldOut, field)
         .then(function () {
-          if (li) li.classList.toggle("menu-admin__item--sold", soldOut);
-          if (badge) badge.hidden = !soldOut;
+          renderList();
         })
         .catch(function () {
           t.checked = !soldOut;
@@ -266,9 +328,23 @@
     });
   }
 
-  loadRemoteState();
+  loadRemoteState().then(function () {
+    var db = getDb();
+    if (!db) return;
+    db.collection(MenuAvailability.collection).doc(MenuAvailability.docId).onSnapshot(function (snap) {
+      var data = snap.exists ? snap.data() : {};
+      localState = data.items || {};
+      if (!saving && !(document.activeElement && document.activeElement.classList.contains("menu-admin__stock"))) renderList();
+    }, function () { setError("残数の更新を取得できません。画面を開き直してください。"); });
+  });
 
+  var stockDisplayDate = MenuAvailability.getJstDateString();
   setInterval(function () {
+    var today = MenuAvailability.getJstDateString();
+    if (today !== stockDisplayDate && !saving) {
+      stockDisplayDate = today;
+      renderList();
+    }
     autoReleaseStoreClosedIfNeeded(false).catch(function () {});
   }, 60000);
 })();

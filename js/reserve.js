@@ -225,6 +225,7 @@
   }
 
   function setBentoQty(choiceId, q) {
+    if (q > getBentoQty(choiceId) && (ITEM_MAP[choiceId].suspended || ITEM_MAP[BENTO_FIXED_ID].suspended)) return;
     if (q <= 0) delete bentoCart[choiceId];
     else bentoCart[choiceId] = q;
     saveCart();
@@ -380,8 +381,33 @@
 
   function itemSoldOutMessage(id) {
     var it = ITEM_MAP[id];
+    if (it && it.suspended) return "ただいま販売を休止しています。";
     if (!it || !it.soldOut) return "";
     return it.soldOutMessage || "申し訳ございません。\n本日売り切れです。";
+  }
+
+  function todayStock(id, dateStr) {
+    var today = window.MenuAvailability ? MenuAvailability.getJstDateString() : toDateInputString(new Date());
+    var item = ITEM_MAP[id];
+    if (dateStr !== today || !item || item.stockDate !== today || !Number.isSafeInteger(item.remainingStock)) return null;
+    return item.remainingStock;
+  }
+
+  function stockConflictMessage(dateStr) {
+    var demand = {};
+    Object.keys(cart).forEach(function (id) { demand[id] = cart[id]; });
+    getBentoChoiceIds().forEach(function (id) {
+      demand[id] = (demand[id] || 0) + bentoCart[id];
+      demand[BENTO_FIXED_ID] = (demand[BENTO_FIXED_ID] || 0) + bentoCart[id];
+    });
+    var conflicts = Object.keys(demand).filter(function (id) {
+      var remaining = todayStock(id, dateStr);
+      return remaining != null && demand[id] > remaining;
+    });
+    if (!conflicts.length) return "";
+    return conflicts.map(function (id) {
+      return ITEM_MAP[id].name + "は本日あと" + todayStock(id, dateStr) + "個です。";
+    }).join("\n") + "数量を減らすか、受取日を明日以降に変更してください。";
   }
 
   function hasStoreClosedPickupConflict(dateStr) {
@@ -399,10 +425,11 @@
   }
 
   function cartSoldOutConflictsForDate(dateStr) {
-    if (!soldOutAppliesToPickupDate(dateStr)) return [];
+
     var ids = [];
     Object.keys(cart).forEach(function (id) {
-      if (cart[id] > 0 && itemSoldOutMessage(id)) ids.push(id);
+      if (cart[id] > 0 && ITEM_MAP[id] &&
+          (ITEM_MAP[id].suspended || (soldOutAppliesToPickupDate(dateStr) && itemSoldOutMessage(id)))) ids.push(id);
     });
     return ids;
   }
@@ -419,6 +446,9 @@
     var names = ids.map(function (id) {
       return ITEM_MAP[id] ? ITEM_MAP[id].name : id;
     });
+    if (ids.some(function (id) { return ITEM_MAP[id].suspended; })) {
+      return names.join("、") + "は販売休止中のためご注文いただけません。カートから外してください。";
+    }
     return (
       "本日お受け取りの場合、" +
       names.join("、") +
@@ -444,6 +474,12 @@
   function cartPickupConflictMessage(dateStr) {
     var mix = periodMixConflictMessage();
     if (mix) return mix;
+    var pausedBento = getBentoChoiceIds().some(function (id) {
+      return ITEM_MAP[id].suspended || ITEM_MAP[BENTO_FIXED_ID].suspended;
+    });
+    if (pausedBento) return "販売休止中の商品を含むお弁当はご注文いただけません。カートから外してください。";
+    var stock = stockConflictMessage(dateStr);
+    if (stock) return stock;
     var sold = soldOutConflictMessage(dateStr);
     if (sold) return sold;
     return dashimakiConflictMessage(dateStr);
@@ -476,6 +512,7 @@
   }
 
   function setQty(id, q) {
+    if (ITEM_MAP[id] && ITEM_MAP[id].suspended && Number(q) > getQty(id)) return;
     q = Math.floor(Number(q));
     if (!Number.isFinite(q) || q <= 0) delete cart[id];
     else if (requiresMinFive(id) && q < MIN_QTY_SIDE_DISH) return;
@@ -1286,6 +1323,7 @@
       var btn = document.createElement("button");
       btn.type = "button";
       btn.className = "bento-choice";
+      btn.disabled = !!(it.suspended || ITEM_MAP[BENTO_FIXED_ID].suspended);
       btn.setAttribute("role", "radio");
       btn.setAttribute("aria-checked", "false");
       btn.setAttribute("data-id", it.id);
@@ -1324,7 +1362,7 @@
     if (!bentoModalTotal || !bentoModalConfirm) return;
     bentoModalTotal.removeAttribute("hidden");
     bentoModalTotal.textContent = bentoTotalLabel(bentoSelectedChoiceId, bentoModalQty);
-    bentoModalConfirm.disabled = !bentoSelectedChoiceId;
+    bentoModalConfirm.disabled = !bentoSelectedChoiceId || !!(ITEM_MAP[bentoSelectedChoiceId] && ITEM_MAP[bentoSelectedChoiceId].suspended) || !!ITEM_MAP[BENTO_FIXED_ID].suspended;
   }
 
   function selectBentoChoice(choiceId) {
@@ -1527,7 +1565,7 @@
           title: item.name,
           price: money(item.price),
           note: soldMsg || menuModalNote(item.id),
-          soldOut: false,
+          soldOut: !!item.suspended,
           getQty: (function (id) {
             return function () {
               return getQty(id);
@@ -1592,14 +1630,16 @@
     btnM.className = "reserve-stepper__btn";
     btnM.setAttribute("aria-label", "1つ減らす");
     btnM.textContent = "−";
+    btnM.disabled = !!it.suspended;
     var qty = document.createElement("span");
-    qty.className = "reserve-card__qty";
+    qty.className = "reserve-card__qty" + (it.suspended ? " reserve-card__qty--disabled" : "");
     qty.textContent = String(getQty(it.id));
     var btnP = document.createElement("button");
     btnP.type = "button";
     btnP.className = "reserve-stepper__btn";
     btnP.setAttribute("aria-label", "1つ足す");
     btnP.textContent = "+";
+    btnP.disabled = !!it.suspended;
     var id = it.id;
     btnM.addEventListener("click", function () {
       bumpQty(id, -1);
@@ -1619,6 +1659,13 @@
       body.appendChild(hint);
     }
     body.appendChild(price);
+    var stockRemaining = todayStock(it.id, window.MenuAvailability ? MenuAvailability.getJstDateString() : toDateInputString(new Date()));
+    if (stockRemaining != null && !it.suspended) {
+      var stockNote = document.createElement("p");
+      stockNote.className = "reserve-card__note";
+      stockNote.textContent = stockRemaining === 0 ? "本日分の受付は終了しました。" : "本日残り" + stockRemaining + "個";
+      body.appendChild(stockNote);
+    }
     if (soldMsg) {
       var soldNote = document.createElement("p");
       soldNote.className = "reserve-card__sold-out";
@@ -2236,7 +2283,8 @@
         clearTimeout(menuLoadTimeout);
         ensureMenuBoot();
         MenuAvailability.watch(ITEM_MAP, function () {
-          purgeUnavailableFromCart();
+          renderBentoChoices();
+          updateBentoModalTotal();
           renderMenu();
           scheduleMenuScrollRetries();
           sync();
@@ -2245,7 +2293,16 @@
           updateSubmitButton();
           syncStoreClosedPopup();
         });
-        setInterval(refreshStoreClosedByClock, 60000);
+        var stockDisplayDate = MenuAvailability.getJstDateString();
+        setInterval(function () {
+          refreshStoreClosedByClock();
+          var today = MenuAvailability.getJstDateString();
+          if (today !== stockDisplayDate) {
+            stockDisplayDate = today;
+            renderMenu();
+            sync();
+          }
+        }, 60000);
       })
       .catch(function () {
         clearTimeout(menuLoadTimeout);

@@ -948,6 +948,10 @@ body.store-closed-popup-open {
   color: #333;
 }
 
+.reserve-card__qty--disabled {
+  color: #999;
+}
+
 .reserve-stepper__btn--sm {
   width: 2rem;
   height: 2rem;

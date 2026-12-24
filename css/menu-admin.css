@@ -10,7 +10,7 @@ body.menu-admin-body {
 }
 
 .menu-admin {
-  max-width: 480px;
+  max-width: 640px;
   margin: 0 auto;
   padding: 8px;
   background: #fff;
@@ -55,6 +55,11 @@ body.menu-admin-body {
 }
 
 .menu-admin__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
   border-bottom: 1px dotted #bbb;
   background: #fff;
 }
@@ -68,8 +73,10 @@ body.menu-admin-body {
 }
 
 .menu-admin__label {
-  display: block;
-  padding: 8px 6px;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  padding: 8px 0;
   cursor: pointer;
 }
 
@@ -164,4 +171,14 @@ body.menu-admin-body {
   font-weight: bold;
   background: #ddd;
   border-left: 4px solid #666;
+}
+
+.menu-admin__stock-label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.menu-admin__stock { box-sizing: border-box; width: 58px; min-height: 34px; font: inherit; text-align: right; }
+.menu-admin__stock-note { margin: 0 0 10px; font-size: 12px; color: #555; }
+@media (max-width: 480px) {
+  .menu-admin__item { gap: 5px; font-size: 12px; }
+  .menu-admin__name { font-size: 13px; overflow-wrap: anywhere; }
+  .menu-admin__stock { width: 44px; }
+  .menu-admin__check { width: 16px; height: 16px; margin-right: 3px; }
 }
