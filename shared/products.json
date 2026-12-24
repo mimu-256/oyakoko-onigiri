@@ -23,6 +23,7 @@
       "m016": 0
     }
   },
+  "nonRiceProductIds": ["m017", "m018", "m020", "m021"],
   "dashimakiBlockedPickupDates": ["2026-10-17", "2026-10-18"],
   "products": {
     "m001": { "name": "イカ明太おにぎり", "price": 330 },

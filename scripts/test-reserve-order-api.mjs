@@ -98,6 +98,24 @@ try{
  assert.equal(docs.get(availabilityPath).fields.items.mapValue.fields.m005.mapValue.fields.suspended.booleanValue,false);
  assert.equal(docs.get(availabilityPath).fields.items.mapValue.fields.m005.mapValue.fields.stockDate.stringValue,today);
  console.log('OK: 本日残数の原子的減算・超過拒否・再送・同時注文・翌日予約・日付切替・弁当合算');
+ // お米（全種類の合計）と具材の残数を同時に確認し、足りなければどちらも減らさない。
+ function setStocks(map){
+  const fields={};for(const [id,n] of Object.entries(map))fields[id]={mapValue:{fields:{remainingStock:{integerValue:String(n)},stockDate:{stringValue:today}}}};
+  docs.set(availabilityPath,{name:availabilityPath,fields:{items:{mapValue:{fields}}}});
+ }
+ const riceBody=items=>({...stockBody(),items});
+ const mixed=[{lineId:'la',productId:'m013',quantity:2},{lineId:'lb',productId:'bento',bentoChoiceId:'m012',quantity:1},{lineId:'lc',productId:'m017',quantity:3}];
+ setStocks({rice:5,m013:3});
+ assert.equal((await post('/v1/orders',riceBody(mixed))).status,201);assert.equal(stockRemaining('rice'),1);assert.equal(stockRemaining('m013'),1);
+ const riceShort=await post('/v1/orders',riceBody([{lineId:'la',productId:'m013',quantity:1},{lineId:'lb',productId:'m012',quantity:1}]));
+ assert.equal(riceShort.status,409);assert.deepEqual((await riceShort.json()).productIds,['rice']);assert.equal(stockRemaining('rice'),1);assert.equal(stockRemaining('m013'),1);
+ setStocks({rice:0});
+ assert.equal((await post('/v1/orders',riceBody([{lineId:'lc',productId:'m017',quantity:1}]))).status,201);
+ assert.equal((await post('/v1/orders',stockBody(3,'2099-01-01'))).status,201);assert.equal(stockRemaining('rice'),0);
+ setStocks({rice:1});
+ const riceRace=await Promise.all([post('/v1/orders',riceBody([{lineId:'la',productId:'m012',quantity:1}])),post('/v1/orders',riceBody([{lineId:'la',productId:'m014',quantity:1}]))]);
+ assert.deepEqual(riceRace.map(r=>r.status).sort(),[201,409]);assert.equal(stockRemaining('rice'),0);
+ console.log('OK: お米の合計残数の減算・具材との同時判定・惣菜除外・翌日予約・同時注文');
  const bad=await api.fetch(new Request('https://example.test/v1/orders',{method:'POST',headers:{Origin:'https://evil.test'},body:'{}'}),env);assert.equal(bad.status,403);
  console.log('OK: API保存・再試行・改変ハッシュ・日付別連番・LINE報告・bentoComposition・revision・CORS（実データ未使用）');
 }finally{globalThis.fetch=originalFetch;}

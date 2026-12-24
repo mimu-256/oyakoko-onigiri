@@ -3,6 +3,9 @@
   var DOC_ID = "default";
   var db = null;
   var unsubscribe = null;
+  /** お米（おにぎり全種類の合計）の残数。items.rice に商品と同じ形で保存する */
+  var RICE_STOCK_ID = "rice";
+  var riceRow = null;
 
   function defaultMessage() {
     return global.MenuCatalog
@@ -98,7 +101,15 @@
     applyItemsToMap(itemMap, docData ? docData.items : null);
   }
 
+  /** 本日（日本時間）のおにぎり全体の残数。制限なしは null */
+  function riceStockToday() {
+    if (!riceRow || riceRow.stockDate !== getJstDateString()) return null;
+    var n = riceRow.remainingStock;
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  }
+
   function applyItemsToMap(itemMap, items) {
+    riceRow = (items && items[RICE_STOCK_ID]) || null;
     if (!itemMap) return;
     Object.keys(itemMap).forEach(function (id) {
       var it = itemMap[id];
@@ -167,6 +178,8 @@
     defaultStoreClosedMessage: DEFAULT_STORE_CLOSED_MESSAGE,
     isStoreClosedEffective: isStoreClosedEffective,
     getJstDateString: getJstDateString,
+    riceStockId: RICE_STOCK_ID,
+    riceStockToday: riceStockToday,
     isPastStoreClosedAutoRelease: isPastStoreClosedAutoRelease,
     storeClosedAutoReleaseHour: STORE_CLOSED_AUTO_RELEASE_HOUR,
     collection: COLLECTION,

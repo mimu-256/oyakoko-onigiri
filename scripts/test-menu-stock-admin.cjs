@@ -18,7 +18,7 @@ const db={collection(){return {doc(){return ref;}};},async runTransaction(callba
   });
 }};
 const context={window:{MenuCatalog:true},MenuCatalog:{groups:[{label:'限定',items:[{id:'m022',name:'チャーシューマヨ\n(12月限定)'}]}]},
-  MenuAvailability:{getJstDateString:()=>today},listRoot:root,localState:structuredClone(remote.items),
+  MenuAvailability:{getJstDateString:()=>today,riceStockId:'rice'},listRoot:root,localState:structuredClone(remote.items),
   document:{createElement:element,createTextNode:text=>({textContent:text})},
   firebase:{firestore:{FieldValue:{serverTimestamp:()=> 'timestamp'}}},
   saving:false,savingStoreClosed:false,getDb:()=>db,setError:msg=>{error=msg;},
@@ -26,7 +26,7 @@ const context={window:{MenuCatalog:true},MenuCatalog:{groups:[{label:'限定',it
 };
 vm.createContext(context);
 const source=fs.readFileSync('js/menu-admin.js','utf8');
-for(const name of ['renderList','persistStock']){
+for(const name of ['buildStockInput','renderList','persistStock']){
   const start=source.indexOf('  function '+name+'(');
   const end=source.indexOf('\n  function ',start+1);
   vm.runInContext(source.slice(start,end),context);
@@ -49,5 +49,10 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   render();input=stockInput();const count=writes;input.value=invalid;context.persistStock(input);await flush();assert.equal(writes,count);assert.match(error,/整数/);
  }
  render();input=stockInput();input.dataset.date='2026-12-18';input.value='5';const count=writes;context.persistStock(input);await flush();assert.equal(writes,count);
+ // お米（全種類の合計）の残数も同じ仕組みで保存する。
+ const riceInput=()=>root.children.find(c=>c.className.includes('--rice')).children[1].children[1];
+ render();input=riceInput();assert.equal(input.value,'');input.value='80';context.persistStock(input);await flush();
+ assert.equal(remote.items.rice.remainingStock,80);assert.equal(remote.items.rice.stockDate,today);
+ render();assert.equal(riceInput().value,'80');
  console.log('OK: 管理画面の残数配置・限定表記省略・保存・空欄解除・不正値・競合・日付変更');
 })().catch(err=>{console.error(err);process.exitCode=1;});

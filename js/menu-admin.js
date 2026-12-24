@@ -61,6 +61,30 @@
     storeClosedRoot.appendChild(sec);
   }
 
+  function buildStockInput(id, displayName) {
+    var today = MenuAvailability.getJstDateString();
+    var stockLabel = document.createElement("label");
+    stockLabel.className = "menu-admin__stock-label";
+    stockLabel.appendChild(document.createTextNode("残数"));
+    var stock = document.createElement("input");
+    stock.type = "number";
+    stock.min = "0";
+    stock.max = "9999";
+    stock.step = "1";
+    stock.inputMode = "numeric";
+    stock.className = "menu-admin__stock";
+    stock.placeholder = "―";
+    stock.setAttribute("data-id", id);
+    stock.setAttribute("aria-label", displayName + "の本日残数（空欄は制限なし）");
+    var row = localState[id] || {};
+    var currentStock = row.stockDate === today && Number.isSafeInteger(row.remainingStock) ? row.remainingStock : null;
+    stock.value = currentStock == null ? "" : String(currentStock);
+    stock.dataset.original = stock.value;
+    stock.dataset.date = today;
+    stockLabel.appendChild(stock);
+    return stockLabel;
+  }
+
   function renderList() {
     if (!listRoot || !window.MenuCatalog) return;
     listRoot.innerHTML = "";
@@ -72,6 +96,14 @@
     note.className = "menu-admin__stock-note";
     note.textContent = "残数は本日受取のみ。空欄＝制限なし、0＝本日分の受付終了。変更は自動保存。";
     listRoot.appendChild(note);
+    var rice = document.createElement("div");
+    rice.className = "menu-admin__item menu-admin__item--rice";
+    var riceName = document.createElement("span");
+    riceName.className = "menu-admin__name";
+    riceName.textContent = "お米（おにぎり全種類の合計）";
+    rice.appendChild(riceName);
+    rice.appendChild(buildStockInput(MenuAvailability.riceStockId, "お米（おにぎり全種類の合計）"));
+    listRoot.appendChild(rice);
     MenuCatalog.groups.forEach(function (group) {
       var sec = document.createElement("section");
       sec.className = "menu-admin__group";
@@ -108,25 +140,7 @@
           label.appendChild(document.createTextNode(option.text));
           li.appendChild(label);
         });
-        var stockLabel = document.createElement("label");
-        stockLabel.className = "menu-admin__stock-label";
-        stockLabel.appendChild(document.createTextNode("残数"));
-        var stock = document.createElement("input");
-        stock.type = "number";
-        stock.min = "0";
-        stock.max = "9999";
-        stock.step = "1";
-        stock.inputMode = "numeric";
-        stock.className = "menu-admin__stock";
-        stock.placeholder = "―";
-        stock.setAttribute("data-id", item.id);
-        stock.setAttribute("aria-label", displayName + "の本日残数（空欄は制限なし）");
-        var row = localState[item.id] || {};
-        var currentStock = row.stockDate === MenuAvailability.getJstDateString() && Number.isSafeInteger(row.remainingStock) ? row.remainingStock : null;
-        stock.value = currentStock == null ? "" : String(currentStock);
-        stock.dataset.original = stock.value;
-        stock.dataset.date = MenuAvailability.getJstDateString();
-        stockLabel.appendChild(stock);
+        var stockLabel = buildStockInput(item.id, displayName);
         li.appendChild(stockLabel);
         ul.appendChild(li);
       });

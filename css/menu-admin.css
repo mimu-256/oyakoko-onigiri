@@ -182,3 +182,5 @@ body.menu-admin-body {
   .menu-admin__stock { width: 44px; }
   .menu-admin__check { width: 16px; height: 16px; margin-right: 3px; }
 }
+
+.menu-admin__item--rice { grid-template-columns: minmax(0, 1fr) auto; margin-bottom: 12px; border: 1px solid #999; }

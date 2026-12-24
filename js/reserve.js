@@ -393,6 +393,12 @@
     return item.remainingStock;
   }
 
+  /** 本日受取のときだけ効く、おにぎり全体（お米）の残数。制限なしは null */
+  function todayRiceStock(dateStr) {
+    if (!window.MenuAvailability || dateStr !== MenuAvailability.getJstDateString()) return null;
+    return MenuAvailability.riceStockToday();
+  }
+
   function stockConflictMessage(dateStr) {
     var demand = {};
     Object.keys(cart).forEach(function (id) { demand[id] = cart[id]; });
@@ -404,10 +410,22 @@
       var remaining = todayStock(id, dateStr);
       return remaining != null && demand[id] > remaining;
     });
-    if (!conflicts.length) return "";
-    return conflicts.map(function (id) {
+    var messages = conflicts.map(function (id) {
       return ITEM_MAP[id].name + "は本日あと" + todayStock(id, dateStr) + "個です。";
-    }).join("\n") + "数量を減らすか、受取日を明日以降に変更してください。";
+    });
+    var riceDemand = Object.keys(demand).reduce(function (sum, id) {
+      return ORDER_OTHER_ITEM_IDS[id] ? sum : sum + demand[id];
+    }, 0);
+    var riceStock = todayRiceStock(dateStr);
+    if (riceStock != null && riceDemand > riceStock) {
+      messages.push(
+        riceStock === 0
+          ? "本日お受け取り分のおにぎりは、受付を終了しました。"
+          : "おにぎりは全種類あわせて本日あと" + riceStock + "個です（お弁当は1つで2個分）。"
+      );
+    }
+    if (!messages.length) return "";
+    return messages.join("\n") + "\n" + "数量を減らすか、受取日を明日以降に変更してください。";
   }
 
   function hasStoreClosedPickupConflict(dateStr) {
@@ -490,6 +508,7 @@
     if (hasStoreClosedPickupConflict(dateStr)) return true;
     return (
       cartSoldOutConflictsForDate(dateStr).length > 0 ||
+      !!stockConflictMessage(dateStr) ||
       dashimakiBlockedForPickupDate(dateStr)
     );
   }
@@ -1498,6 +1517,7 @@
     root.classList.remove("reserve-menu-root--loading");
     root.innerHTML = "";
     appendStoreClosedBanner(root);
+    appendRiceStockNote(root);
     GROUPS.forEach(function (g) {
       var sec = document.createElement("section");
       sec.className = "reserve-group";
@@ -1530,6 +1550,18 @@
       sec.appendChild(grid);
       root.appendChild(sec);
     });
+  }
+
+  function appendRiceStockNote(root) {
+    var riceStock = window.MenuAvailability ? MenuAvailability.riceStockToday() : null;
+    if (riceStock == null) return;
+    var note = document.createElement("p");
+    note.className = "reserve-rice-stock";
+    note.textContent =
+      riceStock === 0
+        ? "本日お受け取り分のおにぎりは、受付を終了しました。明日以降はご予約できます。"
+        : "本日お受け取り分のおにぎりは、全種類あわせて残り" + riceStock + "個です。";
+    root.appendChild(note);
   }
 
   function menuModalNote(id) {
@@ -1660,6 +1692,9 @@
     }
     body.appendChild(price);
     var stockRemaining = todayStock(it.id, window.MenuAvailability ? MenuAvailability.getJstDateString() : toDateInputString(new Date()));
+    var riceRemaining = window.MenuAvailability && !ORDER_OTHER_ITEM_IDS[it.id] ? MenuAvailability.riceStockToday() : null;
+    if (riceRemaining === 0) stockRemaining = 0;
+    else if (stockRemaining != null && riceRemaining != null) stockRemaining = Math.min(stockRemaining, riceRemaining);
     if (stockRemaining != null && !it.suspended) {
       var stockNote = document.createElement("p");
       stockNote.className = "reserve-card__note";
