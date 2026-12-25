@@ -2,8 +2,10 @@
 (function () {
   var DUMMY = "images/logo.jpg";
 
-  /** 年末年始のお休み（受取不可の日）。12/29は14:00以降（下の PICKUP_EXTENDED_CLOSE_DATES で13時台まで）。1/4は営業、1/5は休み */
+  /** 年末年始のお休み（受取不可の日）。12/28・12/29は営業するが、予約は受け付けない。1/4は営業、1/5は休み */
   var PICKUP_CLOSED_DATES = {
+    "2026-12-28": true,
+    "2026-12-29": true,
     "2026-12-30": true,
     "2026-12-31": true,
     "2027-01-01": true,
@@ -11,7 +13,6 @@
     "2027-01-03": true,
     "2027-01-05": true,
   };
-  var NEW_YEAR_NOTICE = "年末年始のお休み：12/29（火）14:00 〜 1/3（日）、1/5（火）";
   var BENTO_IMAGE = "images/menu/お弁当.jpg";
 
   var GROUPS = [
@@ -30,9 +31,9 @@
           price: 330,
           image: "11_チャーシューマヨ.png",
           /** この日まで受取可（それ以降の日付は選べない） */
-          availableUntil: "2026-12-31",
-          /** この日時（日本時間）にメニューから自動で外れる */
-          hideAt: "2026-12-29T18:00:00+09:00",
+          availableUntil: "2026-12-27",
+          /** この日時（日本時間）にメニューから自動で外れる。12/28以降は予約休止のため、12/27が最終受取日 */
+          hideAt: "2026-12-27T18:00:00+09:00",
         },
       ],
     },
@@ -815,7 +816,6 @@
   /** 閉店時刻を延長する日（YYYY-MM-DD → 最終時） */
   var PICKUP_EXTENDED_CLOSE_DATES = {
     "2026-10-10": 19,
-    "2026-12-29": 13,
   };
 
   /** だし巻き玉子（m017）を受取できない日（YYYY-MM-DD） */
@@ -875,12 +875,7 @@
   }
 
   function activePickupScheduleHint() {
-    var base = isScheduleHintAltPeriod() ? PICKUP_SCHEDULE_HINT_ALT : PICKUP_SCHEDULE_HINT;
-    /** 年末年始の案内は、お休みが終わる日（1/5）まで表示 */
-    if (toDateInputString(new Date()) <= "2027-01-05") {
-      base += "\n" + NEW_YEAR_NOTICE;
-    }
-    return base;
+    return isScheduleHintAltPeriod() ? PICKUP_SCHEDULE_HINT_ALT : PICKUP_SCHEDULE_HINT;
   }
 
   function pickupScheduleHintForCart() {
