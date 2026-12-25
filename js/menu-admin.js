@@ -65,7 +65,7 @@
     var today = MenuAvailability.getJstDateString();
     var stockLabel = document.createElement("label");
     stockLabel.className = "menu-admin__stock-label";
-    stockLabel.appendChild(document.createTextNode("残数"));
+    stockLabel.appendChild(document.createTextNode("残"));
     var stock = document.createElement("input");
     stock.type = "number";
     stock.min = "0";
@@ -92,10 +92,6 @@
     h2Sold.className = "menu-admin__section-heading";
     h2Sold.textContent = "商品ごとの販売状況";
     listRoot.appendChild(h2Sold);
-    var note = document.createElement("p");
-    note.className = "menu-admin__stock-note";
-    note.textContent = "残数は本日受取のみ。空欄＝制限なし、0＝本日分の受付終了。変更は自動保存。";
-    listRoot.appendChild(note);
     var rice = document.createElement("div");
     rice.className = "menu-admin__item menu-admin__item--rice";
     var riceName = document.createElement("span");

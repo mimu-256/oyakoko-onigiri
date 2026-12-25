@@ -175,7 +175,6 @@ body.menu-admin-body {
 
 .menu-admin__stock-label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .menu-admin__stock { box-sizing: border-box; width: 58px; min-height: 34px; font: inherit; text-align: right; }
-.menu-admin__stock-note { margin: 0 0 10px; font-size: 12px; color: #555; }
 @media (max-width: 480px) {
   .menu-admin__item { gap: 5px; font-size: 12px; }
   .menu-admin__name { font-size: 13px; overflow-wrap: anywhere; }

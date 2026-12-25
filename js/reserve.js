@@ -421,7 +421,7 @@
       messages.push(
         riceStock === 0
           ? "本日お受け取り分のおにぎりは、受付を終了しました。"
-          : "おにぎりは全種類あわせて本日あと" + riceStock + "個です（お弁当は1つで2個分）。"
+          : "おにぎりは全種類あわせて本日あと" + riceStock + "個です。"
       );
     }
     if (!messages.length) return "";
